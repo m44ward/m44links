@@ -457,6 +457,8 @@ button.gp-pcard:hover { background: rgba(29, 53, 87, 0.03); }
 .gp-pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .gp-pic-top { aspect-ratio: 4 / 1; margin: 0 0 0.9rem; }
 .gp-pic-thumb { width: 72px; height: 72px; flex: none; }
+/* 2.10.2 (decision 36): the square comes from the drawing, about a fifth of the way in. */
+.gp-pic-thumb img { object-position: 20% center; }
 a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 72px; }
 @media (max-width: 400px) {
   a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 56px; }
@@ -466,8 +468,9 @@ a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 72px; }
 .gp-meal-row { display: grid; grid-template-columns: minmax(7.5rem, auto) 1fr; gap: 0.2rem 0.8rem; padding: 0.45rem 0; border-bottom: 1px solid var(--gp-line); font-size: 0.95rem; }
 .gp-meal-k { color: var(--gp-muted); font-size: 0.86rem; }
 .gp-meal-v { white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
-.gp-meal-row.gp-allergy { background: var(--gp-warn-bg); border: 1px solid var(--gp-warn-line); border-radius: 4px; padding: 0.55rem 0.7rem; margin: 0.4rem 0; }
-.gp-allergy .gp-meal-k { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--gp-warn); font-weight: bold; font-size: 0.92rem; }
+/* 2.10.2 (Sam): the Allergies row is gold, with a darker label (5.52:1) and a gold border, this block only. */
+.gp-meal-row.gp-allergy { background: #f2d884; border: 1px solid #c9a74a; border-radius: 4px; padding: 0.55rem 0.7rem; margin: 0.4rem 0; }
+.gp-allergy .gp-meal-k { display: inline-flex; align-items: center; gap: 0.35rem; color: #8a3a20; font-weight: bold; font-size: 0.92rem; }
 .gp-allergy .gp-meal-v { color: var(--gp-ink); font-weight: bold; }
 @media (max-width: 400px) {
   .gp-meal-row { grid-template-columns: 1fr; }
@@ -558,6 +561,8 @@ a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 72px; }
 body::before { background-position: center bottom; }
 body::before { background-image: linear-gradient(rgba(238, 240, 237, 0.9), rgba(238, 240, 237, 0.9)), url("https://m44ward.github.io/m44links/band-flock.jpg"); }
 </style>
+<link rel="icon" href="https://m44ward.github.io/m44links/pictures/icon-180.png">
+<link rel="apple-touch-icon" href="https://m44ward.github.io/m44links/pictures/icon-180.png">
 </head>
 <body>
 <main class="gp-wrap gp-app">
