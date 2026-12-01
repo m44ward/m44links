@@ -158,6 +158,13 @@ a.gp-card h3 { color: var(--gp-heading); }
 .gp-btn.gp-sm, button.gp-sm { padding: 0.35rem 0.8rem; font-size: 0.88rem; }
 .gp-btn[aria-pressed='true'], button[aria-pressed='true'] { background: var(--gp-button, var(--gp-heading)); color: #ffffff; }
 button:disabled { opacity: 0.5; cursor: default; }
+/* 2.9.2: a control waiting on the portal (GP.busy): greyed but readable, a turning ring, a working label. */
+.gp-busy, button.gp-busy:disabled { cursor: progress; }
+button.gp-busy:disabled { opacity: 0.75; }
+.gp-spin { display: inline-block; width: 0.9em; height: 0.9em; margin: 0 0.45em -0.1em 0; border: 2px solid currentColor; border-right-color: transparent; border-radius: 999px; vertical-align: baseline; box-sizing: border-box; animation: gp-spin 0.8s linear infinite; }
+.gp-sw + .gp-spin, input + .gp-spin, select + .gp-spin { margin: 0 0 -0.1em 0.45em; color: var(--gp-muted); }
+@keyframes gp-spin { to { transform: rotate(360deg); } }
+.gp-icbtn .gp-spin { margin: 0; width: 1.1em; height: 1.1em; }
 .gp-block { display: flex; width: 100%; margin-right: 0; }
 
 /* Fields */
@@ -278,6 +285,12 @@ a.gp-htile:hover, a.gp-htile:focus { background: rgba(29, 53, 87, 0.03); }
 
 /* Opportunity list */
 button.gp-pcard { display: block; width: 100%; text-align: left; font-size: 1rem; color: var(--gp-ink); background: transparent; border: 0; border-top: 1px solid var(--gp-line); border-radius: 0; padding: 0.85rem 0; margin: 0; }
+/* 2.10: the list this device kept, shown while the page updates (nothing on it can be pressed). */
+div.gp-pcard.gp-stale { display: block; color: var(--gp-ink); border-top: 1px solid var(--gp-line); padding: 0.85rem 0; opacity: 0.7; }
+.gp-updating { color: var(--gp-muted); font-size: 0.9rem; margin: 0 0 0.4rem; }
+/* 2.10: the quiet Leader sign-in link at the foot of the Service Opportunities page. */
+.gp-leader-in-wrap { text-align: center; font-size: 0.85rem; margin: 1.6rem 0 0; }
+.gp-leader-in { color: var(--gp-muted); }
 button.gp-pcard:hover { background: rgba(29, 53, 87, 0.03); }
 .gp-pcard-h { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
 .gp-pcard-h strong { font-weight: normal; color: var(--gp-heading); font-size: 1.03rem; }
@@ -496,6 +509,10 @@ a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 72px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+@media (prefers-reduced-motion: reduce) {
+  /* No turning: a still, dotted ring says the same thing. */
+  .gp-spin { animation: none; border-style: dotted; border-right-color: currentColor; }
+}
 
 /* Print: no band, no tabs or buttons, black ink. */
 @media print {
@@ -515,8 +532,9 @@ a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 72px; }
 </style>
 <style id="gp-theme">
 :root {
-  --gp-band: url("https://m44ward.github.io/m44links/InGreenPastures3.png");
+  --gp-band: url("https://m44ward.github.io/m44links/band-flock.jpg");
 }
+body::before { background-image: linear-gradient(rgba(238, 240, 237, 0.5), rgba(238, 240, 237, 0.5)), url("https://m44ward.github.io/m44links/band-flock.jpg"); }
 </style>
 </head>
 <body>
@@ -526,6 +544,7 @@ a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 72px; }
     <h1>Service Opportunities</h1>
   </header>
   <div id="gp-main"><p class="gp-loading">Loading…</p></div>
+  <p class="gp-leader-in-wrap"><a class="gp-leader-in" id="gp-leader-in" href="leader.html">Leader sign-in</a></p>
 </main>
 <footer class="gp-footer" id="gp-footer">
   <p>This page is an independent tool made by Church members. It is not an official product of, or sponsored by, The Church of Jesus Christ of Latter-day Saints.</p>
@@ -645,6 +664,188 @@ var GP = (function () {
         return k + '=' + encodeURIComponent(h[k]);
       })
       .join('&');
+  }
+
+  // ---------- showing a wait (2.9.2) ----------
+
+  // Every button or control that waits on the script says so (decision 33): disabled, a spinner,
+  // a working label, aria-busy and one polite live region; after 8 seconds "still working…". No
+  // timer ever touches the request itself.
+  var BUSY_SLOW_MS = 8000;
+  var BUSY_SLOW = ' still working…';
+  var LABELS = {
+    publish: 'Publishing…',
+    save: 'Saving…',
+    approve: 'Approving…',
+    confirm: 'Confirming…',
+    signup: 'Signing up…',
+    send: 'Sending…',
+    work: 'Working…',
+  };
+  var liveRegion = null;
+
+  /** Says text in the page's one polite live region (made on first use); '' empties it. */
+  function liveSay(text) {
+    try {
+      if (typeof document === 'undefined' || !document || !document.body || typeof document.createElement !== 'function') return;
+      if (!liveRegion || liveRegion.parentNode === null) {
+        liveRegion = document.createElement('div');
+        liveRegion.className = 'gp-sr';
+        liveRegion.setAttribute('role', 'status');
+        liveRegion.setAttribute('aria-live', 'polite');
+        document.body.appendChild(liveRegion);
+      }
+      liveRegion.textContent = text;
+    } catch (e) {
+      // the button still shows the wait; only the screen-reader line is missing
+    }
+  }
+
+  function spinner() {
+    var s = document.createElement('span');
+    s.className = 'gp-spin';
+    s.setAttribute('aria-hidden', 'true');
+    return s;
+  }
+
+  function hasTimers() {
+    return typeof setTimeout === 'function' && typeof clearTimeout === 'function';
+  }
+
+  /** True while a busy() on this control is not yet done. */
+  function isBusy(control) {
+    return !!(control && control._gpBusy);
+  }
+
+  /**
+   * Shows that control is waiting on the script; returns done(), which puts it back exactly as it
+   * was (its own label, disabled and aria-busy). done() may be called twice, or after the page
+   * replaced the control; a busy() on a control that is already busy gives a harmless done().
+   * Buttons show a spinner and the label (an icon-only button, with no text of its own, the spinner
+   * alone; the live region still says the label); a checkbox, select or switch keeps its look,
+   * with a spinner beside it.
+   */
+  function busy(control, label) {
+    var noop = function () {};
+    if (!control || control._gpBusy) return noop;
+    label = label ? String(label) : LABELS.work;
+    var tag = String(control.tagName || '').toUpperCase();
+    var type = String(control.type || (typeof control.getAttribute === 'function' ? control.getAttribute('type') : '') || '').toLowerCase();
+    var role = typeof control.getAttribute === 'function' ? control.getAttribute('role') : null;
+    var inputButton = tag === 'INPUT' && (type === 'submit' || type === 'button');
+    var relabel = (tag === 'BUTTON' && role !== 'switch') || inputButton;
+    var st = {
+      disabled: !!control.disabled,
+      aria: typeof control.getAttribute === 'function' ? control.getAttribute('aria-busy') : null,
+      nodes: null,
+      text: '',
+      value: control.value,
+      labelNode: null,
+      swapped: false,
+      side: null,
+      timer: null,
+      over: false,
+    };
+    control._gpBusy = st;
+
+    function show(text) {
+      if (inputButton) control.value = text;
+      else if (st.labelNode) st.labelNode.textContent = text;
+      liveSay(text);
+    }
+
+    try {
+      control.disabled = true;
+      control.setAttribute('aria-busy', 'true');
+      control.className = (control.className ? control.className + ' ' : '') + 'gp-busy';
+      if (relabel && !inputButton) {
+        var kids = control.childNodes || control.children || [];
+        st.nodes = Array.prototype.slice.call(kids);
+        st.text = control.textContent;
+        st.swapped = true;
+        control.textContent = '';
+        control.appendChild(spinner());
+        // An icon-only button (the ••• menu) is too small for words: the spinner alone.
+        if (String(st.text || '').trim()) {
+          st.labelNode = document.createElement('span');
+          control.appendChild(st.labelNode);
+        }
+      } else if (!relabel && control.parentNode && typeof control.parentNode.insertBefore === 'function') {
+        st.side = spinner();
+        control.parentNode.insertBefore(st.side, control.nextSibling || null);
+      }
+      show(label);
+      if (hasTimers()) {
+        st.timer = setTimeout(function () {
+          st.timer = null;
+          if (!st.over) show(label + BUSY_SLOW);
+        }, BUSY_SLOW_MS);
+      }
+    } catch (e) {
+      // a control the page can't relabel still counts as busy until done()
+    }
+
+    return function done() {
+      if (st.over) return;
+      st.over = true;
+      if (st.timer !== null && hasTimers()) clearTimeout(st.timer);
+      st.timer = null;
+      if (control._gpBusy === st) control._gpBusy = null;
+      try {
+        if (st.swapped) {
+          control.textContent = '';
+          if (st.nodes && st.nodes.length) {
+            st.nodes.forEach(function (n) {
+              control.appendChild(n);
+            });
+          } else {
+            control.textContent = st.text;
+          }
+        }
+        if (inputButton) control.value = st.value;
+        if (st.side && st.side.parentNode && typeof st.side.parentNode.removeChild === 'function') st.side.parentNode.removeChild(st.side);
+        control.disabled = st.disabled;
+        if (st.aria !== null && st.aria !== undefined) control.setAttribute('aria-busy', st.aria);
+        else if (typeof control.removeAttribute === 'function') control.removeAttribute('aria-busy');
+        else control.setAttribute('aria-busy', 'false');
+        control.className = String(control.className || '')
+          .split(' ')
+          .filter(function (c) {
+            return c && c !== 'gp-busy';
+          })
+          .join(' ');
+        if (liveRegion && (liveRegion.textContent === label || liveRegion.textContent === label + BUSY_SLOW)) liveRegion.textContent = '';
+      } catch (e) {
+        // the control left the page; nothing to put back
+      }
+    };
+  }
+
+  /**
+   * busy(control, label) around promiseFn(): done() when it settles either way, passing its answer
+   * or error through. While control is busy, a second call returns at once (undefined) without
+   * calling promiseFn, so a second click or Enter sends nothing.
+   */
+  function busyCall(control, label, promiseFn) {
+    if (isBusy(control)) return Promise.resolve(undefined);
+    var done = busy(control, label);
+    var p;
+    try {
+      p = Promise.resolve(promiseFn());
+    } catch (e) {
+      done();
+      return Promise.reject(e);
+    }
+    return p.then(
+      function (v) {
+        done();
+        return v;
+      },
+      function (e) {
+        done();
+        throw e;
+      }
+    );
   }
 
   // ---------- remembered on this device (2.8.2) ----------
@@ -1144,6 +1345,11 @@ var GP = (function () {
     init: init,
     config: config,
     call: call,
+    busy: busy,
+    busyCall: busyCall,
+    isBusy: isBusy,
+    BUSY_SLOW_MS: BUSY_SLOW_MS,
+    LABELS: LABELS,
     hash: hash,
     setHash: setHash,
     parseHash: parseHash,
@@ -1195,6 +1401,9 @@ GP.footer();
 (function () {
   var el = GP.el;
   var main = GP.$('gp-main');
+  // 2.10: the small Leader sign-in link goes where the other links go (the hub, or the web app).
+  var leaderIn = GP.$('gp-leader-in');
+  if (leaderIn) leaderIn.setAttribute('href', GP.pageUrl('leader'));
   var FILTERS = ['All', 'Everyone'].concat(GP.AUDIENCES);
   var res = null;
   var filter = 'All';

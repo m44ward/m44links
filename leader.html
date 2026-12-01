@@ -158,6 +158,13 @@ a.gp-card h3 { color: var(--gp-heading); }
 .gp-btn.gp-sm, button.gp-sm { padding: 0.35rem 0.8rem; font-size: 0.88rem; }
 .gp-btn[aria-pressed='true'], button[aria-pressed='true'] { background: var(--gp-button, var(--gp-heading)); color: #ffffff; }
 button:disabled { opacity: 0.5; cursor: default; }
+/* 2.9.2: a control waiting on the portal (GP.busy): greyed but readable, a turning ring, a working label. */
+.gp-busy, button.gp-busy:disabled { cursor: progress; }
+button.gp-busy:disabled { opacity: 0.75; }
+.gp-spin { display: inline-block; width: 0.9em; height: 0.9em; margin: 0 0.45em -0.1em 0; border: 2px solid currentColor; border-right-color: transparent; border-radius: 999px; vertical-align: baseline; box-sizing: border-box; animation: gp-spin 0.8s linear infinite; }
+.gp-sw + .gp-spin, input + .gp-spin, select + .gp-spin { margin: 0 0 -0.1em 0.45em; color: var(--gp-muted); }
+@keyframes gp-spin { to { transform: rotate(360deg); } }
+.gp-icbtn .gp-spin { margin: 0; width: 1.1em; height: 1.1em; }
 .gp-block { display: flex; width: 100%; margin-right: 0; }
 
 /* Fields */
@@ -278,6 +285,12 @@ a.gp-htile:hover, a.gp-htile:focus { background: rgba(29, 53, 87, 0.03); }
 
 /* Opportunity list */
 button.gp-pcard { display: block; width: 100%; text-align: left; font-size: 1rem; color: var(--gp-ink); background: transparent; border: 0; border-top: 1px solid var(--gp-line); border-radius: 0; padding: 0.85rem 0; margin: 0; }
+/* 2.10: the list this device kept, shown while the page updates (nothing on it can be pressed). */
+div.gp-pcard.gp-stale { display: block; color: var(--gp-ink); border-top: 1px solid var(--gp-line); padding: 0.85rem 0; opacity: 0.7; }
+.gp-updating { color: var(--gp-muted); font-size: 0.9rem; margin: 0 0 0.4rem; }
+/* 2.10: the quiet Leader sign-in link at the foot of the Service Opportunities page. */
+.gp-leader-in-wrap { text-align: center; font-size: 0.85rem; margin: 1.6rem 0 0; }
+.gp-leader-in { color: var(--gp-muted); }
 button.gp-pcard:hover { background: rgba(29, 53, 87, 0.03); }
 .gp-pcard-h { display: flex; justify-content: space-between; gap: 0.5rem; align-items: baseline; }
 .gp-pcard-h strong { font-weight: normal; color: var(--gp-heading); font-size: 1.03rem; }
@@ -496,6 +509,10 @@ a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 72px; }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+@media (prefers-reduced-motion: reduce) {
+  /* No turning: a still, dotted ring says the same thing. */
+  .gp-spin { animation: none; border-style: dotted; border-right-color: currentColor; }
+}
 
 /* Print: no band, no tabs or buttons, black ink. */
 @media print {
@@ -515,8 +532,9 @@ a.gp-opp.gp-has-pic { grid-template-columns: 3.6rem 1fr 72px; }
 </style>
 <style id="gp-theme">
 :root {
-  --gp-band: url("https://m44ward.github.io/m44links/InGreenPastures3.png");
+  --gp-band: url("https://m44ward.github.io/m44links/band-flock.jpg");
 }
+body::before { background-image: linear-gradient(rgba(238, 240, 237, 0.5), rgba(238, 240, 237, 0.5)), url("https://m44ward.github.io/m44links/band-flock.jpg"); }
 </style>
 </head>
 <body>
@@ -645,6 +663,188 @@ var GP = (function () {
         return k + '=' + encodeURIComponent(h[k]);
       })
       .join('&');
+  }
+
+  // ---------- showing a wait (2.9.2) ----------
+
+  // Every button or control that waits on the script says so (decision 33): disabled, a spinner,
+  // a working label, aria-busy and one polite live region; after 8 seconds "still working…". No
+  // timer ever touches the request itself.
+  var BUSY_SLOW_MS = 8000;
+  var BUSY_SLOW = ' still working…';
+  var LABELS = {
+    publish: 'Publishing…',
+    save: 'Saving…',
+    approve: 'Approving…',
+    confirm: 'Confirming…',
+    signup: 'Signing up…',
+    send: 'Sending…',
+    work: 'Working…',
+  };
+  var liveRegion = null;
+
+  /** Says text in the page's one polite live region (made on first use); '' empties it. */
+  function liveSay(text) {
+    try {
+      if (typeof document === 'undefined' || !document || !document.body || typeof document.createElement !== 'function') return;
+      if (!liveRegion || liveRegion.parentNode === null) {
+        liveRegion = document.createElement('div');
+        liveRegion.className = 'gp-sr';
+        liveRegion.setAttribute('role', 'status');
+        liveRegion.setAttribute('aria-live', 'polite');
+        document.body.appendChild(liveRegion);
+      }
+      liveRegion.textContent = text;
+    } catch (e) {
+      // the button still shows the wait; only the screen-reader line is missing
+    }
+  }
+
+  function spinner() {
+    var s = document.createElement('span');
+    s.className = 'gp-spin';
+    s.setAttribute('aria-hidden', 'true');
+    return s;
+  }
+
+  function hasTimers() {
+    return typeof setTimeout === 'function' && typeof clearTimeout === 'function';
+  }
+
+  /** True while a busy() on this control is not yet done. */
+  function isBusy(control) {
+    return !!(control && control._gpBusy);
+  }
+
+  /**
+   * Shows that control is waiting on the script; returns done(), which puts it back exactly as it
+   * was (its own label, disabled and aria-busy). done() may be called twice, or after the page
+   * replaced the control; a busy() on a control that is already busy gives a harmless done().
+   * Buttons show a spinner and the label (an icon-only button, with no text of its own, the spinner
+   * alone; the live region still says the label); a checkbox, select or switch keeps its look,
+   * with a spinner beside it.
+   */
+  function busy(control, label) {
+    var noop = function () {};
+    if (!control || control._gpBusy) return noop;
+    label = label ? String(label) : LABELS.work;
+    var tag = String(control.tagName || '').toUpperCase();
+    var type = String(control.type || (typeof control.getAttribute === 'function' ? control.getAttribute('type') : '') || '').toLowerCase();
+    var role = typeof control.getAttribute === 'function' ? control.getAttribute('role') : null;
+    var inputButton = tag === 'INPUT' && (type === 'submit' || type === 'button');
+    var relabel = (tag === 'BUTTON' && role !== 'switch') || inputButton;
+    var st = {
+      disabled: !!control.disabled,
+      aria: typeof control.getAttribute === 'function' ? control.getAttribute('aria-busy') : null,
+      nodes: null,
+      text: '',
+      value: control.value,
+      labelNode: null,
+      swapped: false,
+      side: null,
+      timer: null,
+      over: false,
+    };
+    control._gpBusy = st;
+
+    function show(text) {
+      if (inputButton) control.value = text;
+      else if (st.labelNode) st.labelNode.textContent = text;
+      liveSay(text);
+    }
+
+    try {
+      control.disabled = true;
+      control.setAttribute('aria-busy', 'true');
+      control.className = (control.className ? control.className + ' ' : '') + 'gp-busy';
+      if (relabel && !inputButton) {
+        var kids = control.childNodes || control.children || [];
+        st.nodes = Array.prototype.slice.call(kids);
+        st.text = control.textContent;
+        st.swapped = true;
+        control.textContent = '';
+        control.appendChild(spinner());
+        // An icon-only button (the ••• menu) is too small for words: the spinner alone.
+        if (String(st.text || '').trim()) {
+          st.labelNode = document.createElement('span');
+          control.appendChild(st.labelNode);
+        }
+      } else if (!relabel && control.parentNode && typeof control.parentNode.insertBefore === 'function') {
+        st.side = spinner();
+        control.parentNode.insertBefore(st.side, control.nextSibling || null);
+      }
+      show(label);
+      if (hasTimers()) {
+        st.timer = setTimeout(function () {
+          st.timer = null;
+          if (!st.over) show(label + BUSY_SLOW);
+        }, BUSY_SLOW_MS);
+      }
+    } catch (e) {
+      // a control the page can't relabel still counts as busy until done()
+    }
+
+    return function done() {
+      if (st.over) return;
+      st.over = true;
+      if (st.timer !== null && hasTimers()) clearTimeout(st.timer);
+      st.timer = null;
+      if (control._gpBusy === st) control._gpBusy = null;
+      try {
+        if (st.swapped) {
+          control.textContent = '';
+          if (st.nodes && st.nodes.length) {
+            st.nodes.forEach(function (n) {
+              control.appendChild(n);
+            });
+          } else {
+            control.textContent = st.text;
+          }
+        }
+        if (inputButton) control.value = st.value;
+        if (st.side && st.side.parentNode && typeof st.side.parentNode.removeChild === 'function') st.side.parentNode.removeChild(st.side);
+        control.disabled = st.disabled;
+        if (st.aria !== null && st.aria !== undefined) control.setAttribute('aria-busy', st.aria);
+        else if (typeof control.removeAttribute === 'function') control.removeAttribute('aria-busy');
+        else control.setAttribute('aria-busy', 'false');
+        control.className = String(control.className || '')
+          .split(' ')
+          .filter(function (c) {
+            return c && c !== 'gp-busy';
+          })
+          .join(' ');
+        if (liveRegion && (liveRegion.textContent === label || liveRegion.textContent === label + BUSY_SLOW)) liveRegion.textContent = '';
+      } catch (e) {
+        // the control left the page; nothing to put back
+      }
+    };
+  }
+
+  /**
+   * busy(control, label) around promiseFn(): done() when it settles either way, passing its answer
+   * or error through. While control is busy, a second call returns at once (undefined) without
+   * calling promiseFn, so a second click or Enter sends nothing.
+   */
+  function busyCall(control, label, promiseFn) {
+    if (isBusy(control)) return Promise.resolve(undefined);
+    var done = busy(control, label);
+    var p;
+    try {
+      p = Promise.resolve(promiseFn());
+    } catch (e) {
+      done();
+      return Promise.reject(e);
+    }
+    return p.then(
+      function (v) {
+        done();
+        return v;
+      },
+      function (e) {
+        done();
+        throw e;
+      }
+    );
   }
 
   // ---------- remembered on this device (2.8.2) ----------
@@ -1144,6 +1344,11 @@ var GP = (function () {
     init: init,
     config: config,
     call: call,
+    busy: busy,
+    busyCall: busyCall,
+    isBusy: isBusy,
+    BUSY_SLOW_MS: BUSY_SLOW_MS,
+    LABELS: LABELS,
     hash: hash,
     setHash: setHash,
     parseHash: parseHash,
@@ -1716,10 +1921,22 @@ GP.footer();
     flash: null,
     relink: '',
     posts: null,
+    // 2.10: when state.posts came from the portal, and whether an action since may have changed it.
+    postsAt: 0,
+    postsStale: false,
     waitingCount: null,
     vol: { q: '', f: 'all', sort: 'name' },
   };
   var lastLinkCheck = 0;
+  // 2.10 (decision 34): when a call with this link last worked (a link check is then not needed).
+  var lastOk = 0;
+  // The last list this device saw, shown at once on the next visit while the page updates: titles,
+  // dates and counts only, under a key of this portal's own (beside the device's link).
+  var LIST_KEY = GP.portalKey('gp_leader_list_');
+  // A list shown longer than this is fetched again behind the screen.
+  var POSTS_FRESH_MS = 30000;
+  var screenSeq = 0;
+  var refreshing = null;
   // Google sign-in (2.8): where Sign in with Google and Use a different account go ('' = not set up).
   var signin = { url: '', chooser: '' };
   var sheetHost = el('div', { class: 'gp-sheethost' });
@@ -1739,6 +1956,7 @@ GP.footer();
       if (res && res.relink) {
         learnSignin(res);
         forget(K);
+        dropDeviceList();
         if (!me) {
           showRequest(res.error);
         } else if (!state.relink) {
@@ -1748,17 +1966,20 @@ GP.footer();
         }
         throw { handled: true };
       }
+      if (res && res.ok) lastOk = new Date().getTime();
       return res;
     });
   }
 
   /**
    * Is the link still good? Asked when a form opens and when the page comes back into view (at
-   * most once a minute), so a stale link shows up before anyone types (decision 22).
+   * most once a minute), so a stale link shows up before anyone types (decision 22). 2.10: not
+   * asked when a call with the link worked in the last minute.
    */
   function checkLink(force) {
     if (!me || state.relink) return;
     var now = new Date().getTime();
+    if (now - lastOk < 60000) return;
     if (!force && now - lastLinkCheck < 60000) return;
     lastLinkCheck = now;
     call('whoami').then(function () {}, function () {});
@@ -1827,6 +2048,108 @@ GP.footer();
       GP.storeRemove(KEY);
       GP.storeRemove(SRC);
     }
+  }
+
+  // ---------- the last list on this device (2.10, decision 34) ----------
+
+  /**
+   * What the device keeps of a list: per post its id, title, status, category, dates and counts.
+   * Never a name, an email, a phone, an address, a note or private details.
+   */
+  function deviceListOf(posts) {
+    return (posts || []).map(function (p) {
+      var t = sums(p);
+      return { id: String(p.postId), title: String(p.title), status: String(p.status), category: String(p.category || ''), dates: t.dates.slice().sort(), filled: t.have, needed: t.need, waiting: t.waiting };
+    });
+  }
+
+  /** Keeps the current list for the next visit, for this leader (who); a different leader's is replaced. */
+  function saveDeviceList(posts) {
+    // Never for a link that stopped working meanwhile (a background answer arriving after a relink).
+    if (!me || !K || state.relink || typeof me.who !== 'string' || !me.who) return;
+    GP.storeSet(LIST_KEY, JSON.stringify({ who: me.who, at: new Date().getTime(), posts: deviceListOf(posts) }));
+  }
+
+  /** The kept list, or null (none, unreadable or not a list). */
+  function readDeviceList() {
+    var raw = GP.storeGet(LIST_KEY);
+    if (!raw) return null;
+    try {
+      var v = JSON.parse(raw);
+      if (v && typeof v.who === 'string' && Array.isArray(v.posts)) return v;
+    } catch (e) {
+      // not a list: dropped below
+    }
+    GP.storeRemove(LIST_KEY);
+    return null;
+  }
+
+  function dropDeviceList() {
+    GP.storeRemove(LIST_KEY);
+  }
+
+  /** The kept list, drawn at once while the first call is on its way; nothing on it can be pressed. */
+  function drawDeviceList(list) {
+    var today = GP.today();
+    var cards = list.posts.map(function (p) {
+      var dates = Array.isArray(p.dates) ? p.dates : [];
+      var next = dates.filter(function (d) {
+        return d >= today;
+      })[0] || dates[0] || '';
+      var pct = p.needed ? Math.round((Math.min(p.filled, p.needed) / p.needed) * 100) : 0;
+      return el('div', { class: 'gp-pcard gp-stale' }, [
+        el('div', { class: 'gp-pcard-h' }, [el('strong', {}, String(p.title)), el('span', { class: 'gp-st' + (p.status === 'Open' ? ' gp-st-open' : '') }, String(p.status))]),
+        next ? el('div', { class: 'gp-next' }, [GP.icon('cal'), el('span', {}, [dates.length > 1 ? 'Next ' : ''].concat(wdDate(next)))]) : null,
+        dates.length
+          ? el('div', { class: 'gp-fill' }, [
+              el('span', { class: 'gp-bar' }, [el('span', { style: 'width:' + pct + '%' })]),
+              el('span', { class: 'gp-count' }, p.filled + ' of ' + p.needed + (p.waiting ? ' · ' + p.waiting + ' waiting' : '')),
+            ])
+          : null,
+      ]);
+    });
+    GP.show(main, [
+      el('div', { class: 'gp-pad' }, [
+        el('p', { class: 'gp-loading', role: 'status' }, 'Updating…'),
+        el('h2', { class: 'gp-seclabel' }, 'Coming up'),
+      ].concat(cards.length ? cards : [el('p', { class: 'gp-muted' }, 'No opportunities yet.')])),
+    ]);
+  }
+
+  // ---------- the list, without waiting when the page already has it (2.10) ----------
+
+  /** The posts just came from the portal: keep them (and on this device). */
+  function gotPosts(posts) {
+    state.posts = posts;
+    state.postsAt = new Date().getTime();
+    state.postsStale = false;
+    saveDeviceList(posts);
+  }
+
+  /** An action may have changed the list: the next screen shows it and fetches it again behind. */
+  function markStale() {
+    state.postsStale = true;
+  }
+
+  function postsOld() {
+    return state.postsStale || new Date().getTime() - state.postsAt > POSTS_FRESH_MS;
+  }
+
+  /** Fetches the current list again in the background (one call at a time); resolves when done. */
+  function refreshPosts() {
+    if (refreshing) return refreshing;
+    refreshing = call('listPosts', { past: false }).then(
+      function (res) {
+        refreshing = null;
+        if (res && res.ok && Array.isArray(res.posts)) gotPosts(res.posts);
+        return !!(res && res.ok);
+      },
+      function () {
+        refreshing = null;
+        return false;
+      }
+    );
+    return refreshing;
   }
 
   function flash(kind, text) {
@@ -1937,17 +2260,16 @@ GP.footer();
       {
         onsubmit: function (e) {
           e.preventDefault();
-          button.disabled = true;
-          GP.call('requestLeaderLink', { email: email.value }).then(
-            function (res) {
-              button.disabled = false;
-              GP.show(out, GP.message(res && res.ok ? 'ok' : 'alert', res && res.ok ? res.message : GP.errorText(res)));
-            },
-            function () {
-              button.disabled = false;
-              GP.show(out, GP.unreachable('leader'));
-            }
-          );
+          GP.busyCall(button, GP.LABELS.send, function () {
+            return GP.call('requestLeaderLink', { email: email.value }).then(
+              function (res) {
+                GP.show(out, GP.message(res && res.ok ? 'ok' : 'alert', res && res.ok ? res.message : GP.errorText(res)));
+              },
+              function () {
+                GP.show(out, GP.unreachable('leader'));
+              }
+            );
+          });
         },
       },
       [el('label', { for: 'gp-req-email' }, 'Your email, as it is on the ward leader list'), email, el('p', {}, [button])]
@@ -1976,6 +2298,12 @@ GP.footer();
 
   // ---------- the frame: app bar, tabs, bottom sheet ----------
 
+  /** The ••• button; it hands itself to the menu, which shows a wait on it (2.9.2). */
+  function moreButton(more) {
+    var b = el('button', { type: 'button', class: 'gp-icbtn', 'aria-label': 'More actions', 'aria-haspopup': 'dialog', onclick: function () { more(b); } }, [GP.icon('more')]);
+    return b;
+  }
+
   function appbar(title, back, more, who) {
     return el('header', { class: 'gp-appbar' }, [
       back ? el('button', { type: 'button', class: 'gp-icbtn', 'aria-label': 'Back', onclick: back }, [GP.icon('chevL')]) : null,
@@ -1984,7 +2312,7 @@ GP.footer();
         el('h1', {}, title),
         who ? el('p', { class: 'gp-who', id: 'gp-who' }, who) : null,
       ]),
-      more ? el('button', { type: 'button', class: 'gp-icbtn', 'aria-label': 'More actions', 'aria-haspopup': 'dialog', onclick: more }, [GP.icon('more')]) : null,
+      more ? moreButton(more) : null,
     ]);
   }
 
@@ -2070,8 +2398,10 @@ GP.footer();
    * The bottom sheet: focus moves into it, Escape closes it, and closing it without choosing gives
    * focus back to the button that opened it.
    */
-  function openSheet(title, options) {
-    var opener = document.activeElement || null;
+  function openSheet(title, options, from) {
+    var opener = from || document.activeElement || null;
+    // Only a button shows the wait of an option that calls the portal (never the page itself).
+    var waitOn = opener && String(opener.tagName || '').toUpperCase() === 'BUTTON' ? opener : null;
     var close = function (back) {
       GP.clear(sheetHost);
       if (back && opener && typeof opener.focus === 'function') opener.focus();
@@ -2082,7 +2412,8 @@ GP.footer();
         class: 'gp-opt' + (o.red ? ' gp-red' : ''),
         onclick: function () {
           close(false);
-          o.run();
+          // The sheet closes at once; the button that opened it shows the wait (2.9.2).
+          o.run(waitOn);
         },
       }, [GP.icon(o.icon), o.label]);
     }).concat([el('button', { type: 'button', class: 'gp-opt', onclick: function () { close(true); } }, [GP.icon('x'), 'Close this menu'])]);
@@ -2118,7 +2449,9 @@ GP.footer();
     if (clear) {
       GP.storeRemove(KEY);
       GP.storeRemove(SRC);
+      dropDeviceList();
     }
+    state.posts = null;
     K = '';
     me = null;
     GP.setHash('');
@@ -2128,7 +2461,8 @@ GP.footer();
    * Sign out on this device (2.8.2): ends this device's link (signOutDevice), forgets it, and shows
    * the no-link screen. The device forgets it even when the portal can't be reached.
    */
-  function signOutDevice() {
+  function signOutDevice(opener) {
+    if (GP.isBusy(opener)) return;
     var k = K;
     var other = storedToken();
     // This device's link was made from an emailed one (b1): that emailed link still works, and this
@@ -2136,33 +2470,35 @@ GP.footer();
     var fromEmail = !!GP.storeGet(SRC);
     leavePage(true);
     // Another tab may have kept a newer link here; it is forgotten too, so end it as well.
-    if (other && other !== k) GP.call('signOutDevice', { k: other }).then(function () {}, function () {});
-    GP.call('signOutDevice', { k: k })
-      .then(
+    GP.busyCall(opener, GP.LABELS.work, function () {
+      if (other && other !== k) GP.call('signOutDevice', { k: other }).then(function () {}, function () {});
+      return GP.call('signOutDevice', { k: k }).then(
         function (res) {
           return !!(res && (res.ok || res.relink));
         },
         function () {
           return false;
         }
-      )
-      .then(function (ok) {
-        askForLink(
-          ok
-            ? GP.message(
-                'ok',
-                'You are signed out on this device.' +
-                  (fromEmail
-                    ? " Your emailed link still works and this browser's history may hold it: if others use this device, use Sign out everywhere when you can, or clear this browser's history."
-                    : '')
-              )
-            : GP.message('alert', "This device has forgotten your sign-in, but we couldn't reach the portal to end the link. If others use this device, use Sign out everywhere when you can.")
-        );
-      });
+      );
+    }).then(function (ok) {
+      askForLink(
+        ok
+          ? GP.message(
+              'ok',
+              'You are signed out on this device.' +
+                (fromEmail
+                  ? " Your emailed link still works and this browser's history may hold it: if others use this device, use Sign out everywhere when you can, or clear this browser's history."
+                  : '')
+            )
+          : GP.message('alert', "This device has forgotten your sign-in, but we couldn't reach the portal to end the link. If others use this device, use Sign out everywhere when you can.")
+      );
+    });
   }
 
   /** The page-level ••• (who is signed in, Sign out on this device, Sign out everywhere). */
-  function accountMenu() {
+  function accountMenu(from) {
+    // Signed out (or signing out) on this device: there is no menu to show.
+    if (!me) return;
     openSheet('Signed in as ' + me.leader.name + (me.leader.organization ? ', ' + me.leader.organization : ''), [
       {
         icon: 'user',
@@ -2172,27 +2508,31 @@ GP.footer();
       {
         icon: 'lock',
         label: 'Sign out everywhere',
-        run: function () {
+        run: function (opener) {
+          if (GP.isBusy(opener)) return;
           if (!window.confirm('Sign out everywhere? You will be signed out on every device, and we will email you a new leader link.')) return;
-          call('signOutEverywhere').then(function (res) {
-            // Every link of this leader has ended, this device's too: forget it here as well. A
-            // different link another tab kept here is forgotten too, so end it as well.
-            if (res.ok) {
-              var other = storedToken();
-              var k = K;
-              leavePage(true);
-              if (other && other !== k) GP.call('signOutDevice', { k: other }).then(noop, noop);
-            }
-            GP.show(main, el('div', { class: 'gp-signin' }, [GP.message(res.ok ? 'ok' : 'alert', res.ok ? res.message : GP.errorText(res))]));
-          }, failed);
+          GP.busyCall(opener, GP.LABELS.work, function () {
+            return call('signOutEverywhere').then(function (res) {
+              // Every link of this leader has ended, this device's too: forget it here as well. A
+              // different link another tab kept here is forgotten too, so end it as well.
+              if (res.ok) {
+                var other = storedToken();
+                var k = K;
+                leavePage(true);
+                if (other && other !== k) GP.call('signOutDevice', { k: other }).then(noop, noop);
+              }
+              GP.show(main, el('div', { class: 'gp-signin' }, [GP.message(res.ok ? 'ok' : 'alert', res.ok ? res.message : GP.errorText(res))]));
+            }, failed);
+          });
         },
       },
-    ]);
+    ], from);
   }
 
   var TITLES = { opps: 'Opportunities', waiting: 'Waiting for approval', needs: 'Needs help soon', volunteers: 'Volunteers', forms: 'Request forms' };
 
   function render() {
+    screenSeq++;
     var key = focusKey();
     var head = GP.$('gp-head');
     if (head) head.className = 'gp-head gp-signin gp-hidden';
@@ -2226,15 +2566,69 @@ GP.footer();
   }
 
   /** Runs a leader action, then shows its answer above the current screen. */
-  function act(action, data, box, btn) {
-    if (btn) btn.disabled = true;
-    call(action, data).then(function (res) {
-      flash(res.ok ? 'ok' : 'alert', res.ok ? res.message : GP.errorText(res));
-      render();
-      if (res.ok) loadWaitingCount();
-    }, function (e) {
-      if (btn) btn.disabled = false;
-      failed(e, box);
+  /**
+   * Holds the other buttons of a group (the form's two save buttons, a person's Approve / Decline)
+   * while one of them waits; returns the function that gives each its own disabled state back.
+   */
+  function holdOthers(group, btn) {
+    var others = (group || []).filter(function (b) {
+      return b && b !== btn;
+    });
+    var was = others.map(function (b) {
+      return !!b.disabled;
+    });
+    others.forEach(function (b) {
+      b.disabled = true;
+    });
+    return function () {
+      others.forEach(function (b, i) {
+        b.disabled = was[i];
+      });
+    };
+  }
+
+  /** True while any button of the group waits (so a second, opposite decision is never sent). */
+  function groupBusy(group) {
+    return (group || []).some(function (b) {
+      return GP.isBusy(b);
+    });
+  }
+
+  function act(action, data, box, btn, group) {
+    if (GP.isBusy(btn) || groupBusy(group)) return;
+    var giveBack = holdOthers(group, btn);
+    GP.busyCall(btn, data && data.decision === 'approve' ? GP.LABELS.approve : GP.LABELS.work, function () {
+      return call(action, data).then(function (res) {
+        if (res.ok) {
+          // 2.10: the screen shows at once; the list is fetched again behind it.
+          markStale();
+          decidedHere(data);
+        }
+        flash(res.ok ? 'ok' : 'alert', res.ok ? res.message : GP.errorText(res));
+        render();
+        if (res.ok) loadWaitingCount();
+      }, function (e) {
+        failed(e, box);
+      });
+    }).then(giveBack, giveBack);
+  }
+
+  /**
+   * After Approve or Decline from a post (2.10): that person's waiting sign-ups lose their buttons at
+   * once, until the list fetched behind the screen shows what changed.
+   */
+  function decidedHere(data) {
+    if (!data || !data.signupId || !state.posts) return;
+    var email = '';
+    state.posts.forEach(function (p) {
+      p.signups.forEach(function (su) {
+        if (su.signupId === data.signupId) email = su.email || '';
+      });
+    });
+    state.posts.forEach(function (p) {
+      p.signups.forEach(function (su) {
+        if (su.signupId === data.signupId || (email && su.email === email)) su.canDecide = false;
+      });
     });
   }
 
@@ -2246,16 +2640,19 @@ GP.footer();
       else d.email = data.email;
       return d;
     };
-    var approve = el('button', { type: 'button', onclick: function () { act('decide', send('approve'), out, approve); } }, 'Approve');
+    var pair = [];
+    var approve = el('button', { type: 'button', onclick: function () { act('decide', send('approve'), out, approve, pair); } }, 'Approve');
     var decline = el('button', {
       type: 'button',
       class: 'gp-danger',
       onclick: function () {
+        if (groupBusy(pair)) return;
         if (!window.confirm('Decline ' + name + '? Their waiting sign-ups end, and they are asked to contact the ward. The bishopric can undo this.')) return;
-        act('decide', send('decline'), out, decline);
+        act('decide', send('decline'), out, decline, pair);
       },
     }, 'Decline');
-    return [approve, decline];
+    pair.push(approve, decline);
+    return pair;
   }
 
   // ---------- Waiting for approval ----------
@@ -2538,27 +2935,29 @@ GP.footer();
 
     function actionButtons(v, out) {
       if (!res.canAct || !v.actions || !v.actions.length) return null;
+      var buttons = [];
       var send = function (decision, btn) {
         if (res.legacy) {
-          if (decision === 'approve' || decision === 'decline') act('decide', { email: v.email, decision: decision }, out, btn);
-          else act('bishopric', { email: v.email, decision: decision }, out, btn);
+          if (decision === 'approve' || decision === 'decline') act('decide', { email: v.email, decision: decision }, out, btn, buttons);
+          else act('bishopric', { email: v.email, decision: decision }, out, btn, buttons);
         } else {
-          act('decideVolunteer', { vid: v.vid, decision: decision }, out, btn);
+          act('decideVolunteer', { vid: v.vid, decision: decision }, out, btn, buttons);
         }
       };
       var kind = GP.signupKind(v);
-      var buttons = [];
       v.actions.forEach(function (a) {
         var b = null;
         if (a === 'approve') b = el('button', { type: 'button', onclick: function () { send('approve', b); } }, 'Approve');
         if (a === 'decline') {
           b = el('button', { type: 'button', class: 'gp-danger', onclick: function () {
+            if (groupBusy(buttons)) return;
             if (!window.confirm('Decline ' + v.name + '? Their waiting sign-ups end, and they are asked to contact the ward. The bishopric can undo this.')) return;
             send('decline', b);
           } }, 'Decline');
         }
         if (a === 'revoke') {
           b = el('button', { type: 'button', class: 'gp-danger', onclick: function () {
+            if (groupBusy(buttons)) return;
             if (!window.confirm('Revoke ' + v.name + '? They can no longer sign up. Their current sign-ups stay until you remove them.')) return;
             send('revoke', b);
           } }, 'Revoke');
@@ -2638,16 +3037,15 @@ GP.footer();
     var add = el('button', {
       type: 'button',
       onclick: function () {
-        add.disabled = true;
-        call('preapproveAdd', { emails: paste.value }).then(function (res) {
-          add.disabled = false;
-          if (!res.ok) return GP.show(out, GP.message('alert', GP.errorText(res)));
-          paste.value = '';
-          showTotal(res.total);
-          GP.show(out, GP.message('ok', 'Added ' + res.added + '. Already on the list: ' + res.already + '. Not an email address: ' + res.invalid + '.'));
-        }, function (e) {
-          add.disabled = false;
-          failed(e, out);
+        GP.busyCall(add, GP.LABELS.save, function () {
+          return call('preapproveAdd', { emails: paste.value }).then(function (res) {
+            if (!res.ok) return GP.show(out, GP.message('alert', GP.errorText(res)));
+            paste.value = '';
+            showTotal(res.total);
+            GP.show(out, GP.message('ok', 'Added ' + res.added + '. Already on the list: ' + res.already + '. Not an email address: ' + res.invalid + '.'));
+          }, function (e) {
+            failed(e, out);
+          });
         });
       },
     }, 'Add');
@@ -2655,16 +3053,16 @@ GP.footer();
       type: 'button',
       class: 'gp-danger',
       onclick: function () {
+        if (GP.isBusy(clearBtn)) return;
         if (!window.confirm('Clear the whole pre-approve list? People already approved stay approved. To change the list, clear it and paste it again.')) return;
-        clearBtn.disabled = true;
-        call('preapproveClear').then(function (res) {
-          clearBtn.disabled = false;
-          if (!res.ok) return GP.show(out, GP.message('alert', GP.errorText(res)));
-          showTotal(0);
-          GP.show(out, GP.message('ok', 'Cleared. ' + res.removed + (res.removed === 1 ? ' address' : ' addresses') + ' removed.'));
-        }, function (e) {
-          clearBtn.disabled = false;
-          failed(e, out);
+        GP.busyCall(clearBtn, GP.LABELS.work, function () {
+          return call('preapproveClear').then(function (res) {
+            if (!res.ok) return GP.show(out, GP.message('alert', GP.errorText(res)));
+            showTotal(0);
+            GP.show(out, GP.message('ok', 'Cleared. ' + res.removed + (res.removed === 1 ? ' address' : ' addresses') + ' removed.'));
+          }, function (e) {
+            failed(e, out);
+          });
         });
       },
     }, 'Clear the list');
@@ -2706,27 +3104,48 @@ GP.footer();
     return { have: have, need: need, waiting: waiting, dates: dates, next: next };
   }
 
+  /**
+   * Opportunities. 2.10: the current list the page already has shows at once; when it may be old
+   * (an action since, or over 30 seconds) it is fetched again behind the screen, which changes
+   * only if the list did.
+   */
   function renderList(body) {
+    if (!state.past && state.posts) {
+      var shown = state.posts;
+      var updating = postsOld();
+      drawList(body, shown, updating);
+      if (updating) {
+        var seq = screenSeq;
+        refreshPosts().then(function () {
+          if (seq === screenSeq) drawList(body, state.posts || shown, false);
+        });
+      }
+      return;
+    }
     GP.show(body, el('p', { class: 'gp-loading' }, 'Loading…'));
     call('listPosts', { past: state.past }).then(function (res) {
       if (!res.ok) return GP.show(body, GP.message('alert', GP.errorText(res)));
-      if (!state.past) state.posts = res.posts;
-      bannerHost = el('div');
-      fillBanner();
-      var parts = [bannerHost, el('h2', { class: 'gp-seclabel' }, state.past ? 'Past' : 'Coming up')];
-      if (!res.posts.length) {
-        parts.push(el('p', { class: 'gp-muted' }, state.past ? 'No past opportunities.' : 'No opportunities yet. Use New to make one.'));
-      }
-      res.posts.forEach(function (p) {
-        parts.push(postCard(p));
-      });
-      parts.push(
-        el('p', {}, [
-          el('button', { type: 'button', class: 'gp-light', onclick: function () { state.past = !state.past; render(); } }, state.past ? 'Show current opportunities' : 'Show past opportunities'),
-        ])
-      );
-      GP.show(body, parts);
+      if (!state.past) gotPosts(res.posts);
+      drawList(body, res.posts, false);
     }, function (e) { failed(e, body); });
+  }
+
+  function drawList(body, posts, updating) {
+    bannerHost = el('div');
+    fillBanner();
+    var parts = [bannerHost, updating ? el('p', { class: 'gp-updating', role: 'status' }, 'Updating…') : null, el('h2', { class: 'gp-seclabel' }, state.past ? 'Past' : 'Coming up')];
+    if (!posts.length) {
+      parts.push(el('p', { class: 'gp-muted' }, state.past ? 'No past opportunities.' : 'No opportunities yet. Use New to make one.'));
+    }
+    posts.forEach(function (p) {
+      parts.push(postCard(p));
+    });
+    parts.push(
+      el('p', {}, [
+        el('button', { type: 'button', class: 'gp-light', onclick: function () { state.past = !state.past; render(); } }, state.past ? 'Show current opportunities' : 'Show past opportunities'),
+      ])
+    );
+    GP.show(body, parts);
   }
 
   function postCard(p) {
@@ -2764,14 +3183,41 @@ GP.footer();
 
   // ---------- one post ----------
 
+  function findPost(posts, postId) {
+    return (posts || []).filter(function (x) {
+      return x.postId === postId;
+    })[0];
+  }
+
+  /**
+   * One post. 2.10: a post already in the current list shows at once (no call first); when the list
+   * may be old it is fetched again behind the screen, and the post is drawn again only if it changed.
+   */
   function renderPost(body, barHost) {
+    var have = !state.past ? findPost(state.posts, state.postId) : null;
+    if (have) {
+      showPost(body, barHost, have);
+      if (postsOld()) {
+        var seq = screenSeq;
+        var postId = state.postId;
+        refreshPosts().then(function (ok) {
+          if (!ok || seq !== screenSeq) return;
+          var now = findPost(state.posts, postId);
+          if (!now) {
+            state.tab = 'opps';
+            flash('alert', 'That opportunity is no longer on your list.');
+            return render();
+          }
+          if (JSON.stringify(now) !== JSON.stringify(have)) showPost(body, barHost, now);
+        });
+      }
+      return;
+    }
     GP.show(body, el('p', { class: 'gp-loading' }, 'Loading…'));
     call('listPosts', { past: state.past }).then(function (res) {
       if (!res.ok) return GP.show(body, GP.message('alert', GP.errorText(res)));
-      if (!state.past) state.posts = res.posts;
-      var p = res.posts.filter(function (x) {
-        return x.postId === state.postId;
-      })[0];
+      if (!state.past) gotPosts(res.posts);
+      var p = findPost(res.posts, state.postId);
       if (!p && state.past) {
         // Short soon may open a current post while Past is showing.
         state.past = false;
@@ -2782,34 +3228,45 @@ GP.footer();
         flash('alert', 'That opportunity is no longer on your list.');
         return render();
       }
-      var live = p.status !== 'Past' && p.status !== 'Cancelled';
-      GP.show(barHost, appbar(p.title, function () { go('opps'); }, p.canEdit ? function () { postMenu(p, live); } : null));
-      drawPost(body, p);
+      showPost(body, barHost, p);
     }, function (e) { failed(e, body); });
   }
 
+  function showPost(body, barHost, p) {
+    var live = p.status !== 'Past' && p.status !== 'Cancelled';
+    GP.show(barHost, appbar(p.title, function () { go('opps'); }, p.canEdit ? function (from) { postMenu(p, live, from); } : null));
+    drawPost(body, p);
+  }
+
   /** The ••• on a post: Edit, Copy the link, Copy this post, Close, Cancel this opportunity. */
-  function postMenu(p, live) {
+  function postMenu(p, live, from) {
     var opts = [];
-    if (live) opts.push({ icon: 'edit', label: 'Edit', run: function () { openForEdit(p.postId, false); } });
+    if (live) opts.push({ icon: 'edit', label: 'Edit', run: function (opener) { openForEdit(p.postId, false, false, opener); } });
     if (p.status === 'Open' && p.publicUrl) opts.push({ icon: 'copy', label: 'Copy the link', run: function () { GP.copyText(p.publicUrl, null); flash('ok', 'Link copied. Paste it into a ward email (addresses in Bcc).'); renderFlashOnly(); } });
-    opts.push({ icon: 'repeat', label: 'Copy this post', run: function () { openForEdit(p.postId, true); } });
+    opts.push({ icon: 'repeat', label: 'Copy this post', run: function (opener) { openForEdit(p.postId, true, false, opener); } });
     if (live && (p.status === 'Open' || p.status === 'Draft')) {
       opts.push({
         icon: 'lock',
         label: 'Close (still happening, no new sign-ups)',
-        run: function () {
+        run: function (opener) {
+          if (GP.isBusy(opener)) return;
           var q = 'Close "' + p.title + '"? No one new can sign up. People already signed up keep their place and still get their reminder. (If it is not happening at all, use Cancel this opportunity.)';
           if (!window.confirm(q)) return;
-          call('savePost', { mode: 'close', post: { postId: p.postId } }).then(function (res) {
-            flash(res.ok ? 'ok' : 'alert', res.ok ? 'Closed.' : GP.errorText(res));
-            render();
-          }, function (e) { failed(e); });
+          GP.busyCall(opener, GP.LABELS.work, function () {
+            return call('savePost', { mode: 'close', post: { postId: p.postId } }).then(function (res) {
+              if (res.ok) {
+                markStale();
+                p.status = 'Closed';
+              }
+              flash(res.ok ? 'ok' : 'alert', res.ok ? 'Closed.' : GP.errorText(res));
+              render();
+            }, function (e) { failed(e); });
+          });
         },
       });
     }
     if (live) opts.push({ icon: 'x', label: 'Cancel this opportunity', red: true, run: function () { cancelPanel(p, '', state.cancelBox); } });
-    openSheet(p.title, opts);
+    openSheet(p.title, opts, from);
   }
 
   function renderFlashOnly() {
@@ -2831,18 +3288,22 @@ GP.footer();
       type: 'button',
       class: 'gp-danger',
       onclick: function () {
-        yes.disabled = true;
-        call(date ? 'cancelDate' : 'cancelPost', { postId: p.postId, date: date || '', note: note.value }).then(function (res) {
-          if (!res.ok) {
-            yes.disabled = false;
-            return GP.show(msg, GP.message('alert', GP.errorText(res)));
-          }
-          flash('ok', res.message);
-          if (!date) state.tab = 'opps';
-          render();
-        }, function (e) {
-          yes.disabled = false;
-          failed(e, msg);
+        GP.busyCall(yes, 'Cancelling…', function () {
+          return call(date ? 'cancelDate' : 'cancelPost', { postId: p.postId, date: date || '', note: note.value }).then(function (res) {
+            if (!res.ok) return GP.show(msg, GP.message('alert', GP.errorText(res)));
+            markStale();
+            if (!date && state.posts) {
+              // 2.10: a cancelled post leaves the current list at once.
+              state.posts = state.posts.filter(function (x) {
+                return x.postId !== p.postId;
+              });
+            }
+            flash('ok', res.message);
+            if (!date) state.tab = 'opps';
+            render();
+          }, function (e) {
+            failed(e, msg);
+          });
         });
       },
     }, date ? 'Yes, cancel this date' : 'Yes, cancel it');
@@ -2909,7 +3370,7 @@ GP.footer();
     if (!p.slots.length) {
       items.push(el('div', { class: 'gp-nodates' }, [
         el('p', { style: 'margin:0' }, 'No dates yet. Add dates before publishing.'),
-        p.canEdit && live ? el('button', { type: 'button', onclick: function () { openForEdit(p.postId, false, true); } }, [GP.icon('cal'), 'Add dates']) : null,
+        p.canEdit && live ? addDatesButton(p) : null,
       ]));
     }
     if (multiDate) {
@@ -2994,6 +3455,14 @@ GP.footer();
     return when;
   }
 
+  /** What Show on Serve means, in Sam's words (2.10, spec 5.2): two short lines, Off then On. */
+  var SHOW_OFF = "Turned OFF: Members can't see it yet unless we send them the link directly (this lets us hold off sign-ups until the parents have approved, the baby has arrived, and the ministering circle has had the chance to sign up).";
+  var SHOW_ON = 'Turned ON: The rest of the members see it in the Service Portal (but we still want to send out the link via Discord and email).';
+
+  function showMeaning(style) {
+    return el('div', { class: 'gp-hint gp-showmean', style: style }, [el('p', { style: 'margin:0' }, SHOW_OFF), el('p', { style: 'margin:0.2rem 0 0' }, SHOW_ON)]);
+  }
+
   /**
    * The switch: off keeps the post off the Service Opportunities page, Other ways to serve and
    * Needs help soon (its own link still works). A refused or failed answer puts it back.
@@ -3009,37 +3478,36 @@ GP.footer();
       'aria-labelledby': labId,
       'data-focus': 'show-sw',
       onclick: function () {
-        if (sw.disabled) return;
+        if (sw.disabled || GP.isBusy(sw)) return;
         var was = !!p.showOnServe;
         var want = !was;
         sw.setAttribute('aria-checked', String(want));
-        sw.disabled = true;
         GP.clear(msg);
         var back = function () {
-          sw.disabled = false;
           sw.setAttribute('aria-checked', String(was));
         };
-        call('setShowOnServe', { postId: p.postId, show: want }).then(function (res) {
-          if (!res || !res.ok) {
+        GP.busyCall(sw, GP.LABELS.save, function () {
+          return call('setShowOnServe', { postId: p.postId, show: want }).then(function (res) {
+            if (!res || !res.ok) {
+              back();
+              return GP.show(msg, GP.message('alert', GP.errorText(res)));
+            }
+            p.showOnServe = typeof res.showOnServe === 'boolean' ? res.showOnServe : want;
+            sw.setAttribute('aria-checked', String(p.showOnServe));
+            if (Array.isArray(res.progress)) {
+              p.progress = res.progress;
+              if (progress) progress.redraw();
+            }
+          }, function (e) {
             back();
-            return GP.show(msg, GP.message('alert', GP.errorText(res)));
-          }
-          sw.disabled = false;
-          p.showOnServe = typeof res.showOnServe === 'boolean' ? res.showOnServe : want;
-          sw.setAttribute('aria-checked', String(p.showOnServe));
-          if (Array.isArray(res.progress)) {
-            p.progress = res.progress;
-            if (progress) progress.redraw();
-          }
-        }, function (e) {
-          back();
-          failed(e, msg);
+            failed(e, msg);
+          });
         });
       },
     });
     return el('div', {}, [
       el('div', { class: 'gp-showrow' }, [el('span', { id: labId }, 'Show on Service Opportunities page'), sw]),
-      el('p', { class: 'gp-hint', style: 'margin:-0.4rem 0 0.6rem' }, 'Off: only people with the link see it. It stays off the Service Opportunities page, Other ways to serve and Needs help soon.'),
+      showMeaning('margin:-0.4rem 0 0.6rem'),
       msg,
     ]);
   }
@@ -3052,24 +3520,25 @@ GP.footer();
     var rowsHost = el('div');
     var msg = el('div');
     function tickItem(it, box) {
+      if (GP.isBusy(box)) return;
       var want = !!box.checked;
-      box.disabled = true;
       GP.clear(msg);
       var back = function () {
-        box.disabled = false;
         box.checked = !want;
       };
-      call('setProgress', { postId: p.postId, key: it.key, done: want }).then(function (res) {
-        if (!res || !res.ok) {
+      GP.busyCall(box, GP.LABELS.save, function () {
+        return call('setProgress', { postId: p.postId, key: it.key, done: want }).then(function (res) {
+          if (!res || !res.ok) {
+            back();
+            return GP.show(msg, GP.message('alert', GP.errorText(res)));
+          }
+          if (Array.isArray(res.progress)) p.progress = res.progress;
+          draw();
+          refocus('prog-' + it.key);
+        }, function (e) {
           back();
-          return GP.show(msg, GP.message('alert', GP.errorText(res)));
-        }
-        if (Array.isArray(res.progress)) p.progress = res.progress;
-        draw();
-        refocus('prog-' + it.key);
-      }, function (e) {
-        back();
-        failed(e, msg);
+          failed(e, msg);
+        });
       });
     }
     function row(it) {
@@ -3119,19 +3588,28 @@ GP.footer();
     // Waiting for approval tab does the same.
     if (su.canDecide) buttons = buttons.concat(decideButtons(su.name, { signupId: su.signupId }, out));
     if (p.canEdit && p.status !== 'Past' && p.status !== 'Cancelled') {
-      buttons.push(
-        el('button', {
-          type: 'button',
-          class: 'gp-danger',
-          onclick: function () {
-            if (!window.confirm('Remove ' + su.name + ' from ' + s.role + ' on ' + GP.fmtDate(s.date) + '? We will email them.')) return;
-            call('removeSignup', { signupId: su.signupId }).then(function (res) {
+      var remove = el('button', {
+        type: 'button',
+        class: 'gp-danger',
+        onclick: function () {
+          if (GP.isBusy(remove)) return;
+          if (!window.confirm('Remove ' + su.name + ' from ' + s.role + ' on ' + GP.fmtDate(s.date) + '? We will email them.')) return;
+          GP.busyCall(remove, GP.LABELS.work, function () {
+            return call('removeSignup', { signupId: su.signupId }).then(function (res) {
+              if (res.ok) {
+                // 2.10: off the screen at once; the list is fetched again behind it.
+                markStale();
+                p.signups = p.signups.filter(function (x) {
+                  return x.signupId !== su.signupId;
+                });
+              }
               flash(res.ok ? 'ok' : 'alert', res.ok ? res.message : GP.errorText(res));
               render();
             }, function (e) { failed(e, out); });
-          },
-        }, 'Remove')
-      );
+          });
+        },
+      }, 'Remove');
+      buttons.push(remove);
     }
     if (cancelDate) buttons.push(cancelDate);
     if (buttons.length) bits.push(el('span', { class: 'gp-actions' }, buttons));
@@ -3193,7 +3671,8 @@ GP.footer();
       publicNote: '',
       privateDetails: '',
       cutoffHours: '',
-      how: 'once',
+      // 2.10 (spec 5.3): a new opportunity's When starts on Pick days.
+      how: 'days',
       one: '',
       picked: [],
       days: [],
@@ -3367,46 +3846,59 @@ GP.footer();
     checkLink(true);
   }
 
-  function openForEdit(postId, asCopy, atWhen) {
-    call('getPost', { postId: postId }).then(function (res) {
-      if (!res.ok) {
-        flash('alert', GP.errorText(res));
-        return render();
-      }
-      var f = toForm(res.post);
-      if (asCopy) {
-        f.postId = '';
-        f.status = '';
-        f.title = ('Copy of ' + f.title).slice(0, 100);
-        f.ids = {};
-        Object.keys(f.own).forEach(function (d) {
-          f.own[d] = f.own[d].map(function (r) { return copyRole(r, false); });
-        });
-        // A copy keeps its category when this leader may create in it; otherwise one must be picked.
-        if (!categoryById(f.category)) f.category = '';
-        if (orgsFor(f).indexOf(f.organization) < 0) f.organization = orgsFor(f)[0] || '';
-        // 2.6: a copy is a new post: no family emails (they would hear about every sign-up), and
-        // the switch box starts as for a new post.
-        f.familyEmails = '';
-        f.hasFamily = true;
-        f.hasShow = true;
-        f.showTouched = false;
-        f.showOnServe = !MEAL_CATS[f.category];
-      }
-      state.form = f;
-      state.errors = {};
-      state.formError = '';
-      state.tab = 'form';
-      render();
-      window.scrollTo(0, 0);
-      // Add dates: straight to When.
-      if (atWhen) {
-        var how = typeof main.querySelector === 'function' ? main.querySelector('[data-focus="how-' + f.how + '"]') : null;
-        if (how && typeof how.scrollIntoView === 'function') how.scrollIntoView({ block: 'center' });
-        if (how && typeof how.focus === 'function') how.focus();
-      }
-      checkLink(true);
-    }, function (e) { failed(e); });
+  /** Add dates on a post: opens the form at When; the button shows the wait while the post loads. */
+  function addDatesButton(p) {
+    var b = el('button', { type: 'button', onclick: function () { openForEdit(p.postId, false, true, b); } }, [GP.icon('cal'), 'Add dates']);
+    return b;
+  }
+
+  /**
+   * Opens the full-screen form for a post (Edit), a copy of it (Copy this post) or at When (Add
+   * dates). waitOn: the button that shows the wait while the post loads (2.9.2).
+   */
+  function openForEdit(postId, asCopy, atWhen, waitOn) {
+    if (GP.isBusy(waitOn)) return;
+    GP.busyCall(waitOn, 'Opening…', function () {
+      return call('getPost', { postId: postId }).then(function (res) {
+        if (!res.ok) {
+          flash('alert', GP.errorText(res));
+          return render();
+        }
+        var f = toForm(res.post);
+        if (asCopy) {
+          f.postId = '';
+          f.status = '';
+          f.title = ('Copy of ' + f.title).slice(0, 100);
+          f.ids = {};
+          Object.keys(f.own).forEach(function (d) {
+            f.own[d] = f.own[d].map(function (r) { return copyRole(r, false); });
+          });
+          // A copy keeps its category when this leader may create in it; otherwise one must be picked.
+          if (!categoryById(f.category)) f.category = '';
+          if (orgsFor(f).indexOf(f.organization) < 0) f.organization = orgsFor(f)[0] || '';
+          // 2.6: a copy is a new post: no family emails (they would hear about every sign-up), and
+          // the switch box starts as for a new post.
+          f.familyEmails = '';
+          f.hasFamily = true;
+          f.hasShow = true;
+          f.showTouched = false;
+          f.showOnServe = !MEAL_CATS[f.category];
+        }
+        state.form = f;
+        state.errors = {};
+        state.formError = '';
+        state.tab = 'form';
+        render();
+        window.scrollTo(0, 0);
+        // Add dates: straight to When.
+        if (atWhen) {
+          var how = typeof main.querySelector === 'function' ? main.querySelector('[data-focus="how-' + f.how + '"]') : null;
+          if (how && typeof how.scrollIntoView === 'function') how.scrollIntoView({ block: 'center' });
+          if (how && typeof how.focus === 'function') how.focus();
+        }
+        checkLink(true);
+      }, function (e) { failed(e); });
+    });
   }
 
   // ---------- the full-screen form (New and Edit) ----------
@@ -3564,7 +4056,7 @@ GP.footer();
         },
       });
       parts.push(el('label', { class: 'gp-choice', for: 'gp-show' }, [show, 'Show on Service Opportunities page']));
-      parts.push(el('p', { class: 'gp-hint', style: 'margin:-0.2rem 0 0.8rem' }, 'Off: only people with the link see it.'));
+      parts.push(showMeaning('margin:-0.2rem 0 0.8rem'));
     }
     if (f.hasFamily) {
       var fam = bindText(el('input', { type: 'text', id: 'gp-family', maxlength: '500', value: f.familyEmails, placeholder: 'e.g. name@example.com, other@example.com', autocomplete: 'off' }), f, 'familyEmails');
@@ -3897,22 +4389,29 @@ GP.footer();
 
   function saveBar(f) {
     var actions = [];
+    // Each button shows its own wait (Publishing… only on Publish); while one waits, the other
+    // does nothing too (2.9.2).
+    function saveButton(action, cls, label, working) {
+      var b = el('button', { type: 'button', class: cls || null, onclick: function () { save(action, b, actions, working); } }, label);
+      return b;
+    }
     if (f.status === 'Open') {
-      actions.push(el('button', { type: 'button', class: 'gp-light', onclick: function () { save('draft'); } }, 'Save as draft (hide it)'));
-      actions.push(el('button', { type: 'button', onclick: function () { save('publish'); } }, 'Save changes'));
+      actions.push(saveButton('draft', 'gp-light', 'Save as draft (hide it)', GP.LABELS.save));
+      actions.push(saveButton('publish', '', 'Save changes', GP.LABELS.save));
     } else if (f.status === 'Closed') {
-      actions.push(el('button', { type: 'button', class: 'gp-light', onclick: function () { save('draft'); } }, 'Save draft'));
-      actions.push(el('button', { type: 'button', onclick: function () { save('publish'); } }, 'Reopen and save'));
+      actions.push(saveButton('draft', 'gp-light', 'Save draft', GP.LABELS.save));
+      actions.push(saveButton('publish', '', 'Reopen and save', GP.LABELS.save));
     } else {
-      actions.push(el('button', { type: 'button', class: 'gp-light', onclick: function () { save('draft'); } }, 'Save draft'));
-      actions.push(el('button', { type: 'button', onclick: function () { save('publish'); } }, [GP.icon('send'), 'Publish']));
+      actions.push(saveButton('draft', 'gp-light', 'Save draft', GP.LABELS.save));
+      actions.push(saveButton('publish', '', [GP.icon('send'), 'Publish'], GP.LABELS.publish));
     }
     return el('div', { class: 'gp-savebar' }, actions.concat([
       f.status === 'Open' ? el('p', { class: 'gp-hint', style: 'flex-basis:100%;margin:0' }, 'Save as draft hides it from the public page. People already signed up keep their place and still get their reminder.') : null,
     ]));
   }
 
-  function save(action) {
+  function save(action, btn, group, working) {
+    if (GP.isBusy(btn) || groupBusy(group)) return;
     var f = state.form;
     var post = {
       postId: f.postId,
@@ -3936,28 +4435,40 @@ GP.footer();
       window.scrollTo(0, 0);
       return;
     }
-    call('savePost', { mode: action, post: post }).then(function (res) {
-      if (!res.ok) {
-        state.errors = res.fields || {};
-        state.formError = GP.errorText(res);
+    // The other save button waits too (no second save); it gets its own state back after.
+    var giveBack = holdOthers(group, btn);
+    GP.busyCall(btn, working || GP.LABELS.save, function () {
+      return call('savePost', { mode: action, post: post }).then(function (res) {
+        if (!res.ok) {
+          state.errors = res.fields || {};
+          state.formError = GP.errorText(res);
+          render();
+          window.scrollTo(0, 0);
+          return;
+        }
+        var wasEdit = !!f.postId;
+        // 2.10: the next screen shows at once; the list is fetched again behind it. An edited post
+        // is not shown as it was: its own screen loads it fresh.
+        markStale();
+        if (wasEdit && state.posts) {
+          state.posts = state.posts.filter(function (x) {
+            return x.postId !== f.postId;
+          });
+        }
+        state.form = null;
+        state.errors = {};
+        state.formError = '';
+        state.tab = wasEdit && state.postId ? 'post' : 'opps';
+        flash('ok', action === 'publish' ? 'Published. Share this link: ' + res.publicUrl : 'Saved as a draft. Nobody else sees it until you publish it.');
         render();
         window.scrollTo(0, 0);
-        return;
-      }
-      var wasEdit = !!f.postId;
-      state.form = null;
-      state.errors = {};
-      state.formError = '';
-      state.tab = wasEdit && state.postId ? 'post' : 'opps';
-      flash('ok', action === 'publish' ? 'Published. Share this link: ' + res.publicUrl : 'Saved as a draft. Nobody else sees it until you publish it.');
-      render();
-      window.scrollTo(0, 0);
-    }, function (e) {
-      if (e && e.handled) return;
-      state.formError = "Can't reach the portal right now. What you typed is still here; try Save again in a minute.";
-      render();
-      window.scrollTo(0, 0);
-    });
+      }, function (e) {
+        if (e && e.handled) return;
+        state.formError = "Can't reach the portal right now. What you typed is still here; try Save again in a minute.";
+        render();
+        window.scrollTo(0, 0);
+      });
+    }).then(giveBack, giveBack);
   }
 
   // ---------- start ----------
@@ -3974,32 +4485,61 @@ GP.footer();
     opts = opts || {};
     K = k;
     if (opts.stored) triedStored = true;
+    // 2.10 (decision 34): this device's own link opens on the last list it saw, marked Updating…,
+    // while one boot call brings who is signed in, the list and the waiting count together.
+    if (opts.stored && !me) {
+      var kept = readDeviceList();
+      if (kept) drawDeviceList(kept);
+    }
+    GP.call('boot', { k: K }).then(function (res) {
+      if (res && res.relink) return deadStart(res, opts);
+      // An older script (Not found) or any answer that isn't a boot answer: the calls before 2.10.
+      if (!res || !res.ok || !res.leader || !Array.isArray(res.posts)) return startOld(opts);
+      opened(res, opts);
+      gotPosts(res.posts);
+      if (typeof res.waiting === 'number') state.waitingCount = res.waiting;
+      render();
+    }, failed);
+  }
+
+  /** The page before 2.10: whoami, then the list and the waiting count as their own calls. */
+  function startOld(opts) {
     GP.call('whoami', { k: K }).then(function (res) {
-      if (res && res.relink) {
-        learnSignin(res);
-        forget(K);
-        K = '';
-        // This device's own link from that email is gone: carry on with the email's link itself.
-        if (opts.sameEmail) return start(opts.sameEmail, { fresh: true });
-        // A dead new link never strands this device: its remembered link is tried, once.
-        if (opts.fallbackK && !triedStored) {
-          if (opts.fresh) GP.setHash('');
-          return start(opts.fallbackK, { stored: true, error: res.error, deadLink: true });
-        }
-        // A dead remembered link: the normal no-link screen, never an error page and never again.
-        if (opts.stored) return showRequest(opts.error || '');
-        return showRequest(res.error);
-      }
+      if (res && res.relink) return deadStart(res, opts);
       if (!res.ok) return GP.show(main, GP.message('alert', GP.errorText(res)));
-      if (opts.fresh) remember(K, true);
-      if (opts.sameEmail) GP.setHash('');
-      // The remembered link may be someone else's (a shared device): say whose page this is.
-      if (opts.deadLink) flash('alert', 'That link no longer works. You are signed in on this device as ' + res.leader.name + '.');
-      me = res;
-      lastLinkCheck = new Date().getTime();
+      opened(res, opts);
       render();
       loadWaitingCount();
     }, failed);
+  }
+
+  /** The link works: keep it, say whose page a remembered link opened, and who is signed in. */
+  function opened(res, opts) {
+    if (opts.fresh) remember(K, true);
+    if (opts.sameEmail) GP.setHash('');
+    // The remembered link may be someone else's (a shared device): say whose page this is.
+    if (opts.deadLink) flash('alert', 'That link no longer works. You are signed in on this device as ' + res.leader.name + '.');
+    me = res;
+    lastLinkCheck = new Date().getTime();
+    lastOk = lastLinkCheck;
+  }
+
+  /** The link at start no longer works. */
+  function deadStart(res, opts) {
+    learnSignin(res);
+    forget(K);
+    dropDeviceList();
+    K = '';
+    // This device's own link from that email is gone: carry on with the email's link itself.
+    if (opts.sameEmail) return start(opts.sameEmail, { fresh: true });
+    // A dead new link never strands this device: its remembered link is tried, once.
+    if (opts.fallbackK && !triedStored) {
+      if (opts.fresh) GP.setHash('');
+      return start(opts.fallbackK, { stored: true, error: res.error, deadLink: true });
+    }
+    // A dead remembered link: the normal no-link screen, never an error page and never again.
+    if (opts.stored) return showRequest(opts.error || '');
+    return showRequest(res.error);
   }
 
   GP.hash().then(function (h) {
