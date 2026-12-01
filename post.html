@@ -1327,7 +1327,7 @@ var GP = (function () {
     var drop = mealText(meal.dropoff);
     var fields = [
       ['Allergies', mealText(meal.allergies), true],
-      ['Favourite foods', mealText(meal.likes)],
+      ['Favorite foods', mealText(meal.likes)],
       ['Serves', mealText(meal.serves)],
       ['Drop-off window', mealText(meal.dropoffWindow)],
       ['Drop-off', DROPOFF.hasOwnProperty(drop) ? DROPOFF[drop] : drop],
@@ -1628,6 +1628,7 @@ GP.footer();
     GP.$('gp-title').textContent = post.title;
     document.title = post.title + ' · ' + GP.config().wardName;
     // 2.6: the category's picture above the title (https only), and the meal details (allergies first).
+    // 2.10.3: the greeting (Public note) comes right after the organization line, before the meal details.
     var picBox = GP.$('gp-pic');
     if (picBox) {
       var pic = GP.picture(post.picture, 'gp-pic-top');
@@ -1637,8 +1638,8 @@ GP.footer();
     var parts = [
       el('div', { class: 'gp-card gp-intro' }, [
         el('p', { class: 'gp-meta' }, [post.organization, post.audiences.length ? ' · For ' + post.audiences.join(', ') : ''].join('')),
-        GP.mealBlock(post.meal),
         post.publicNote ? el('p', { class: 'gp-note' }, post.publicNote) : null,
+        GP.mealBlock(post.meal),
       ]),
     ];
     if (doneMessage) {
