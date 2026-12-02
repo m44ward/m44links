@@ -542,9 +542,23 @@ body::before { background-image: linear-gradient(rgba(238, 240, 237, 0.9), rgba(
 </style>
 <link rel="icon" href="https://m44ward.github.io/m44links/pictures/icon-180.png">
 <link rel="apple-touch-icon" href="https://m44ward.github.io/m44links/pictures/icon-180.png">
+<style id="gp-crumbs-css">
+.gp-crumbs { margin: 0 0 0.6rem; font-size: 0.9rem; color: var(--gp-muted); }
+.gp-crumbs ol { display: flex; list-style: none; margin: 0; padding: 0; white-space: nowrap; overflow: hidden; }
+.gp-crumbs li { flex: none; }
+.gp-crumbs li:last-child { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.gp-crumbs a { color: var(--gp-link); }
+.gp-crumb-sep { margin: 0 0.4em; }
+.gp-app > .gp-crumbs { padding: 0.75rem 1.25rem 0; }
+@media print { .gp-crumbs { display: none; } }
+</style>
 </head>
 <body>
 <main class="gp-wrap gp-wide">
+  <nav class="gp-crumbs" aria-label="Breadcrumb"><ol>
+  <li><a href="https://m44ward.github.io/m44links/">Mapleton 44th Ward links</a></li>
+  <li><span class="gp-crumb-sep" aria-hidden="true">›</span><span aria-current="page">Service Opportunities</span></li>
+  </ol></nav>
   <header class="gp-head">
     <p class="gp-ward">Mapleton 44th Ward</p>
     <h1>Service Opportunities</h1>
@@ -1000,7 +1014,12 @@ var GP = (function () {
     return (res && res.error) || 'Something went wrong. Please try again.';
   }
 
-  function copyText(text, button) {
+  /**
+   * Copies text. onResult (2.11, optional): called with true when the clipboard took it and false
+   * when it refused or there is none (Safari refuses after a call to the portal), and then no
+   * prompt box is shown: the page shows the text itself.
+   */
+  function copyText(text, button, onResult) {
     function done() {
       if (button) {
         var old = button.textContent;
@@ -1010,7 +1029,27 @@ var GP = (function () {
         }, 1500);
       }
     }
-    if (navigator.clipboard && navigator.clipboard.writeText) {
+    var clip = typeof navigator !== 'undefined' && navigator && navigator.clipboard && navigator.clipboard.writeText ? navigator.clipboard : null;
+    if (typeof onResult === 'function') {
+      if (!clip) return onResult(false);
+      var p;
+      try {
+        p = clip.writeText(text);
+      } catch (e) {
+        return onResult(false);
+      }
+      Promise.resolve(p).then(
+        function () {
+          done();
+          onResult(true);
+        },
+        function () {
+          onResult(false);
+        }
+      );
+      return;
+    }
+    if (clip) {
       navigator.clipboard.writeText(text).then(done, function () {
         window.prompt('Copy this link:', text);
       });
