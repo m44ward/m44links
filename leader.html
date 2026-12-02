@@ -642,6 +642,10 @@ body::before { background-image: linear-gradient(rgba(238, 240, 237, 0.9), rgba(
 .gp-app > .gp-crumbs { padding: 0.75rem 1.25rem 0; }
 @media print { .gp-crumbs { display: none; } }
 </style>
+<style id="gp-leader-banner-css">
+.gp-leader-banner { display: block; width: 100%; aspect-ratio: 4 / 1; object-fit: cover; border-radius: 4px; margin: 0 0 0.8rem; }
+@media print { .gp-leader-banner { display: none; } }
+</style>
 </head>
 <body>
 <main class="gp-wrap gp-app">
@@ -649,6 +653,7 @@ body::before { background-image: linear-gradient(rgba(238, 240, 237, 0.9), rgba(
   <li><a href="https://m44ward.github.io/m44links/">Mapleton 44th Ward links</a></li>
   <li><span class="gp-crumb-sep" aria-hidden="true">›</span><span aria-current="page">Leaders</span></li>
   </ol></nav>
+  <img class="gp-leader-banner" src="https://m44ward.github.io/m44links/pictures/leader-banner.jpg" alt="Mapleton 44th Ward leaders">
   <header class="gp-head gp-signin" id="gp-head">
     <p class="gp-ward">Mapleton 44th Ward</p>
     <h1>Leader Page</h1>
