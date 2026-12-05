@@ -415,7 +415,7 @@
         <div class="card-top">
           <a class="main-link" href="serve.html">
             <span class="link-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 14h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 16"/><path d="m7 20 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9"/><path d="m2 15 6 6"/><path d="M19.5 8.5c.7-.7 1.5-1.6 1.5-2.7A2.73 2.73 0 0 0 16 4a2.78 2.78 0 0 0-5 1.8c0 1.2.8 2 1.5 2.8L16 12Z"/></svg></span>
-            <span class="link-label">Ways to serve in Mapleton 44th Ward</span>
+            <span class="link-label">See all ways to serve in 44th Ward</span>
           </a>
           <button class="qr-btn" type="button" onclick="openQR('Service Opportunities','https://zippa.run/m44Serve')">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/></svg>
@@ -424,35 +424,73 @@
         </div>
         <div class="tiny-url">zippa.run/m44Serve</div>
       </div>
-      <!-- BEGIN Christmas card (hidden; the script below shows it in season) -->
-      <div class="card gp-festive" id="gp-svc-xmas" hidden>
+      <!-- BEGIN Christmas card (hidden; the script below shows them in season) -->
+      <!-- The Christmas cards (2.14): "Christmas Receiving and Support" (the ward's Christmas help
+           request form, whose answers only the bishopric and the Christmas gift coordinators read)
+           and "Offer to give at Christmas" (the giving form). Each is here only when its form is
+           ready. In season the script shows them under Ways to serve: Ways to serve alone and
+           centred on top, the Christmas cards side by side below (Receiving and Support on the
+           left), or one Christmas card centred below it; on a phone everything stacks. After a
+           Christmas form is remade or the dates change, make the hub files again and paste the
+           new part. -->
+      <style>
+        /* The in-season layout (2.14). Every rule starts with .gp-svc. */
+        .gp-svc.gp-svc-two .gp-svc-cards > .card:first-child { grid-column: 1 / -1; justify-self: center; width: calc((100% - 1.25rem) / 2); }
+        .gp-svc.gp-svc-one .gp-svc-cards > .card.gp-festive { grid-column: 1 / -1; justify-self: center; width: calc((100% - 1.25rem) / 2); }
+        @media (max-width: 760px) {
+          .gp-svc.gp-svc-two .gp-svc-cards > .card:first-child, .gp-svc.gp-svc-one .gp-svc-cards > .card.gp-festive { justify-self: stretch; width: auto; }
+        }
+      </style>
+      <!-- BEGIN Christmas help card -->
+      <div class="card gp-festive" id="gp-svc-xmas-help" hidden>
         <svg class="gp-sprig" viewBox="0 0 46 22" aria-hidden="true"><path d="M23 12 C15 4 7 4 2 9 C8 9 13 12 15 16 C17 12 20 12 23 12 Z" fill="#2f5d3a"/><path d="M23 12 C31 4 39 4 44 9 C38 9 33 12 31 16 C29 12 26 12 23 12 Z" fill="#3d7049"/><circle cx="20" cy="13" r="3.2" fill="#b32424"/><circle cx="26" cy="13" r="3.2" fill="#c0392b"/><circle cx="23" cy="9" r="3.2" fill="#a11d1d"/></svg>
         <div class="card-top">
-          <a class="main-link" href="https://forms.gle/BjKk8Bx16wDNxsj78" target="_blank" rel="noopener">
-            <span class="link-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><g class="gp-ribbon"><path d="M12 8v13"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></g></svg></span>
-            <span class="link-label">Offer to give at Christmas <span class="gp-season">Christmas season</span></span>
+          <a class="main-link" href="https://forms.gle/h8UfRNQkiyEhYgtU6" target="_blank" rel="noopener">
+            <span class="link-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path class="gp-ribbon" d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M12 18s-3.5-2.1-3.5-4.4a1.9 1.9 0 0 1 3.5-1.1 1.9 1.9 0 0 1 3.5 1.1c0 2.3-3.5 4.4-3.5 4.4Z"/></svg></span>
+            <span class="link-label">Christmas Receiving and Support <span class="gp-season">Christmas season</span></span>
           </a>
-          <button class="qr-btn" type="button" onclick="openQR('Offer to give at Christmas','https://forms.gle/BjKk8Bx16wDNxsj78')">
+          <button class="qr-btn" type="button" onclick="openQR('Christmas Receiving and Support','https://forms.gle/h8UfRNQkiyEhYgtU6')">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/></svg>
             Show<br/>QR Code
           </button>
         </div>
-        <div class="tiny-url">forms.gle/BjKk8Bx16wDNxsj78</div>
+        <div class="tiny-url">forms.gle/h8UfRNQkiyEhYgtU6</div>
+      </div>
+      <!-- END Christmas help card -->
+      <div class="card gp-festive" id="gp-svc-xmas" hidden>
+        <svg class="gp-sprig" viewBox="0 0 46 22" aria-hidden="true"><path d="M23 12 C15 4 7 4 2 9 C8 9 13 12 15 16 C17 12 20 12 23 12 Z" fill="#2f5d3a"/><path d="M23 12 C31 4 39 4 44 9 C38 9 33 12 31 16 C29 12 26 12 23 12 Z" fill="#3d7049"/><circle cx="20" cy="13" r="3.2" fill="#b32424"/><circle cx="26" cy="13" r="3.2" fill="#c0392b"/><circle cx="23" cy="9" r="3.2" fill="#a11d1d"/></svg>
+        <div class="card-top">
+          <a class="main-link" href="https://forms.gle/vPphoJ5LJWZWKSaWA" target="_blank" rel="noopener">
+            <span class="link-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><g class="gp-ribbon"><path d="M12 8v13"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/></g></svg></span>
+            <span class="link-label">Offer to give at Christmas <span class="gp-season">Christmas season</span></span>
+          </a>
+          <button class="qr-btn" type="button" onclick="openQR('Offer to give at Christmas','https://forms.gle/vPphoJ5LJWZWKSaWA')">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="3" height="3"/><rect x="18" y="18" width="3" height="3"/></svg>
+            Show<br/>QR Code
+          </button>
+        </div>
+        <div class="tiny-url">forms.gle/vPphoJ5LJWZWKSaWA</div>
       </div>
       <script>
         (function () {
           // Month-day, inclusive, by the visitor's own date; the window may run past New Year.
           var from = "11-15", to = "12-25";
-          var card = document.getElementById('gp-svc-xmas');
+          var ids = ["gp-svc-xmas-help","gp-svc-xmas"];
           var wrap = document.getElementById('gp-svc');
-          if (!card || !wrap) return;
+          var cards = [];
+          for (var i = 0; i < ids.length; i++) {
+            var c = document.getElementById(ids[i]);
+            if (c) cards.push(c);
+          }
+          if (!cards.length || !wrap) return;
           var d = new Date();
           var today = (d.getMonth() + 1) * 100 + d.getDate();
           var f = parseInt(from.replace('-', ''), 10);
           var t = parseInt(to.replace('-', ''), 10);
           if (f <= t ? today >= f && today <= t : today >= f || today <= t) {
-            card.hidden = false;
-            wrap.className += ' gp-svc-two';
+            for (var j = 0; j < cards.length; j++) cards[j].hidden = false;
+            // Two columns wide; Ways to serve alone on top. One Christmas card: centred below it.
+            wrap.className += cards.length > 1 ? ' gp-svc-two' : ' gp-svc-two gp-svc-one';
           }
         })();
       </script>
